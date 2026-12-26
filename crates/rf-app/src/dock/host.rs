@@ -3395,6 +3395,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                     Command::Open(door) => cx.update(|cx| super::door::open(door, cx)),
                     Command::Sides(word) => cx.update(|cx| super::sides::say(word, cx)),
                     Command::StartAway(pid) => cx.update(|cx| super::sides::start_away(pid, cx)),
+                    Command::Row => super::door::tell_row(),
                     Command::Tray(word) => cx.update(|cx| super::door_tray::say(word, cx)),
                     Command::Nothing => {}
                 }

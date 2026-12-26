@@ -131,7 +131,11 @@ An add-on that shows the dock's side islands' row itself (a notch at the top of 
 put the two side islands away while it runs, so the user does not see the same buttons twice. Do this only when the user turned it on
 in your settings.
 
-The dock writes `dock.json` in rustyfiles' settings folder (`%APPDATA%\rustyfiles`, or `RUSTYFILES_CONFIG_DIR`) when its row changes:
+Ask for the row by putting an empty `dock.json` in rustyfiles' settings folder (`%APPDATA%\rustyfiles`, or `RUSTYFILES_CONFIG_DIR`), if there
+is none yet. A dock that starts then fills it, and keeps it right when its row changes; without the file it writes nothing. A dock that
+runs already looks when you write the line `row tell` to its pipe: `\\.\pipe\rustyfiles-dock-<user name>`, with something behind it when
+the settings folder is another one, so say it to every pipe that starts with `\\.\pipe\rustyfiles-dock-`. Delete the file when your add-on
+is removed. It holds:
 
 ```json
 { "pipe": "\\\\.\\pipe\\rustyfiles-dock-...", "pid": 1234, "knows": ["start", "tray"], "buttons": ["network", "volume", "battery"], "notifications": 3 }
@@ -152,8 +156,8 @@ check that `pid` still runs. `knows` says which of the words below that are mark
 | `tray click <left\|right> <key>` (`tray`) | A click on that icon, at the pointer. |
 
 When your process ends, however it ended, the islands and Start come back by themselves. When it hangs, a tap of the Windows key opens the
-dock's Start: at each tap your windows have a second to answer. A dock without this file cannot do any of it: hide the choice from your
-settings then.
+dock's Start: at each tap your windows have a second to answer. A dock that leaves the file empty cannot do any of it: hide the choice from
+your settings then.
 
 ## The list entry
 

@@ -4,9 +4,12 @@
 //! * ASKING: the dock's pipe takes `open <what>` ([`Door`]): the very click of the island's own symbol, with the user's settings about
 //!   it, so nothing can be asked for that a click could not do.
 //! * READING: `dock.json` in the settings folder: the pipe's name, the dock's process, the buttons of the right island in the user's order, and the number
-//!   on the bell. A count, never a notification's text. Written (off the interface thread) only when it changed.
+//!   on the bell. A count, never a notification's text. Written (off the interface thread) only when it changed, and only where the
+//!   file is already: the add-on asks for it by putting an empty one there, so nobody else gets it. A dock that starts sees that by
+//!   itself; one that runs is told to look (`row tell`), which is cheaper than watching the folder for everyone.
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
 use gpui::App;
@@ -99,16 +102,35 @@ pub fn tell_count(count: usize) {
     change(|row| row.notifications = count);
 }
 
+/// What `row <what>` says: only that the file was put there.
+pub fn is_tell(what: &str) -> bool {
+    what.trim() == "tell"
+}
+
+/// An add-on has asked for the row: it is written now, not at its next change.
+pub fn tell_row() {
+    write(ROW.with(|r| {
+        let mut row = r.borrow_mut();
+        introduce(&mut row);
+        row.clone()
+    }));
+}
+
+/// Who writes it, and what else it can do.
+fn introduce(row: &mut Row) {
+    if row.pipe.is_empty() {
+        row.pipe = rf_win::single_instance::pipe_name(super::control::APP);
+        row.pid = std::process::id();
+        row.knows = &["start", "tray"];
+    }
+}
+
 fn change(f: impl FnOnce(&mut Row)) {
     let changed = ROW.with(|r| {
         let mut row = r.borrow_mut();
         let before = row.clone();
         f(&mut row);
-        if row.pipe.is_empty() {
-            row.pipe = rf_win::single_instance::pipe_name(super::control::APP);
-            row.pid = std::process::id();
-            row.knows = &["start", "tray"];
-        }
+        introduce(&mut row);
         (*row != before).then(|| row.clone())
     });
     if let Some(row) = changed {
@@ -126,7 +148,8 @@ fn write(row: Row) {
                 while let Ok(newer) = rx.try_recv() {
                     row = newer;
                 }
-                if let Err(e) = store(&row) {
+                let Some(dir) = rf_settings::app_dir() else { continue };
+                if let Err(e) = store(&row, &dir) {
                     log::warn!("dock: cannot write dock.json: {e}");
                 }
             }
@@ -136,10 +159,13 @@ fn write(row: Row) {
     let _ = WRITER.lock().unwrap_or_else(|p| p.into_inner()).send(row);
 }
 
-fn store(row: &Row) -> std::io::Result<()> {
-    let Some(dir) = rf_settings::app_dir() else { return Ok(()) };
+fn store(row: &Row, dir: &Path) -> std::io::Result<()> {
     // written beside and moved over it: a reader never sees half a file
     let (new, file) = (dir.join("dock.json.new"), dir.join("dock.json"));
+    // (no add-on has asked for it)
+    if !file.exists() {
+        return Ok(());
+    }
     std::fs::write(&new, serde_json::to_vec(row)?)?;
     std::fs::rename(new, file)
 }
@@ -155,6 +181,24 @@ mod tests {
         for unknown in ["", "language", "ime-mode", "C:\\Windows", "start now"] {
             assert_eq!(Door::parse(unknown), None, "{unknown}");
         }
+    }
+
+    #[test]
+    fn the_row_is_written_only_where_an_add_on_asked_for_it() {
+        let dir = std::env::temp_dir().join(format!("rf-dock-row-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("dock.json");
+        let row = Row { notifications: 2, ..Row::default() };
+        store(&row, &dir).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nobody asked");
+        std::fs::write(&file, "").unwrap();
+        store(&row, &dir).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains(r#""notifications":2"#));
+        // taken away again: no more of it
+        std::fs::remove_file(&file).unwrap();
+        store(&row, &dir).unwrap();
+        assert!(!file.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
