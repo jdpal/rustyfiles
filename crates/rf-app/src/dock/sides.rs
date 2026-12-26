@@ -5,6 +5,8 @@
 //!   rectangle (device px) is the add-on's own place: what those islands open (Start, the tray icons, also from the Windows key)
 //!   opens under it, as an ordinary panel, since there is no island to grow out of. Every tray icon is in the tray panel meanwhile.
 //! * `start away <process id>`: the add-on opens its own Start for the Windows key, so ours stays shut. `start back` ends that.
+//!   An add-on that hangs opens nothing and does not end either, so each tap asks whether its windows still answer, and ours opens
+//!   when they do not ([`left_start`]). Nothing is asked between the taps.
 //! * `sides back` shows them again. So does the end of that process, however it ended: nobody is left without a Start button.
 
 use std::time::{Duration, Instant};
@@ -60,6 +62,8 @@ struct Sides {
     away: Option<Away>,
     /// The process that opens its own Start for the Windows key.
     start: Option<u32>,
+    /// A tap of the Windows key waits for that process' answer.
+    asking: bool,
     /// The process whose end is waited for (one wait a process, however often it speaks).
     watched: Option<u32>,
     /// The panel a click outside it has just put away, and when.
@@ -78,9 +82,36 @@ pub(super) fn is_away(mon: MonId, kind: Kind, cx: &App) -> bool {
     kind != Kind::Middle && under(mon, cx).is_some()
 }
 
-/// Whether an add-on opens its own Start for the Windows key.
-pub(super) fn start_is_away(cx: &App) -> bool {
-    cx.try_global::<Sides>().is_some_and(|s| s.start.is_some())
+/// How long an add-on may take to answer. One that is only busy for a moment opens its Start after that, and ours beside it would be
+/// one too many. (One that Windows itself has already found hanging is not waited for.)
+const ANSWERS_WITHIN: Duration = Duration::from_millis(1000);
+
+/// A tap of the Windows key: true when it is an add-on's, which opens its own Start for it. When that add-on hangs, ours opens a
+/// moment later instead: the key never does nothing. It keeps Start all the same, for when it has recovered.
+pub(super) fn left_start(cx: &mut App) -> bool {
+    let Some(sides) = cx.try_global::<Sides>() else { return false };
+    let Some(pid) = sides.start else { return false };
+    // (a second tap while the first one waits is the same question)
+    if std::mem::replace(&mut cx.default_global::<Sides>().asking, true) {
+        return true;
+    }
+    let answers = cx.background_executor().spawn(async move { rf_win::window::process_answers(pid, ANSWERS_WITHIN) });
+    cx.spawn(async move |cx| {
+        let answers = answers.await;
+        cx.update(|cx| {
+            cx.default_global::<Sides>().asking = false;
+            if answers {
+                return;
+            }
+            log::warn!("dock: the add-on that has the Windows key's Start does not answer; ours opens");
+            // (the tap was taken already, so Windows' own Start is asked for where ours cannot open, as the keyboard layer does)
+            if !super::panel::toggle_start_reported(cx) {
+                rf_win::dock::triggers::start_menu();
+            }
+        });
+    })
+    .detach();
+    true
 }
 
 pub fn start_away(pid: Option<u32>, cx: &mut App) {

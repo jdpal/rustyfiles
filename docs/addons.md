@@ -151,8 +151,9 @@ check that `pid` still runs. `knows` says which of the words below that are mark
 | `tray tell` (`tray`) | Writes the tray icons to `dock-tray.json` beside `dock.json`: each one's `key`, `tip`, size and `rgba` picture (hex). |
 | `tray click <left\|right> <key>` (`tray`) | A click on that icon, at the pointer. |
 
-When your process ends, however it ended, the islands and Start come back by themselves. A dock without this file cannot do any of it:
-hide the choice from your settings then.
+When your process ends, however it ended, the islands and Start come back by themselves. When it hangs, a tap of the Windows key opens the
+dock's Start: at each tap your windows have a second to answer. A dock without this file cannot do any of it: hide the choice from your
+settings then.
 
 ## The list entry
 

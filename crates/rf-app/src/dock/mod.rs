@@ -162,7 +162,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
 /// (`shell/keylayer.rs`) calls it for a tap of the Windows key. False: it could not open (see `panel::toggle_start_reported`).
 pub fn toggle_start(cx: &mut App) -> bool {
     // (an add-on opens its own for this very tap; where it does not, over a full-screen program, it has said `start back`)
-    if sides::start_is_away(cx) {
+    if sides::left_start(cx) {
         return true;
     }
     panel::toggle_start_reported(cx)
